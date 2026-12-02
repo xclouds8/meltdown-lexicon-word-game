@@ -1,3 +1,13 @@
+// MELTDOWN LEXICON — entrypoint for the word-game bounty.
+// This file is the hand-in program: it copies the finished game
+// (game/ — an anagram rack where every tile rots) and the four
+// screenshots beside it into the grader's output folder, then
+// writes dossier.json with the vendored make.fun builder.
+// The game itself is ours end to end: ten shifts, five tile
+// types, six coolants, combo up to x8, and a stability bar that
+// only words can refill. Nothing here fetches from the network;
+// the browser loads the game from its own folder, offline.
+// Run it twice and the output must come out byte for byte the same.
 // A working best-game-01 entry (Node 22, standard library only): the game is this directory's
 // game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
 // modules, no library and no network request), and the program hands it in. It copies game/ and
