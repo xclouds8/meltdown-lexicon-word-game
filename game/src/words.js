@@ -1,0 +1,150 @@
+// words.js — the dictionary, letter values, and rack validation.
+//
+// The word list is written from the author's own knowledge of common
+// English words (3–6 letters). Nothing was downloaded or copied from a
+// published wordlist. Validation: a submitted word must be in this list
+// AND formable from the rack's tiles (each tile used at most once).
+
+// Scrabble-like letter values: common letters 1, rare letters up to 10.
+export const LETTER_VALUES = {
+  A: 1, B: 3, C: 3, D: 2, E: 1, F: 4, G: 2, H: 4, I: 1, J: 8, K: 5, L: 1,
+  M: 3, N: 1, O: 1, P: 3, Q: 10, R: 1, S: 1, T: 1, U: 1, V: 4, W: 4, X: 8,
+  Y: 4, Z: 10,
+};
+
+export function letterValue(ch) {
+  return LETTER_VALUES[ch] ?? 1;
+}
+
+const WORDS_3 = (
+  'ACT ADD AGE AGO AID AIM AIR ALE ALL AND ANT ANY APE APT ARC ARE ARM ART ASH ASK ATE AWE AXE ' +
+  'BAD BAG BAN BAR BAT BAY BED BEE BEG BET BIB BID BIG BIN BIT BOW BOX BOY BUD BUG BUN BUS BUT BUY BYE ' +
+  'CAB CAN CAP CAR CAT COW COY CRY CUP CUT DAD DAM DAY DEN DEW DID DIE DIG DIM DIN DIP DOG DOT DRY DUB DUE DUG ' +
+  'EAR EAT EEL EGG EGO ELK ELM END ERA EVE EYE FAN FAR FAT FED FEE FEW FIG FIN FIR FIT FIX FLY FOG FOR FOX FUN FUR ' +
+  'GAP GAS GEM GET GIG GIN GOT GUM GUN GUT GUY HAD HAM HAS HAT HAY HEM HEN HER HEY HID HIM HIP HIS HIT HOG HOP HOT HOW HUB HUE HUG HUM HUT ' +
+  'ICE ILL INK INN ION IRK ITS JAM JAR JAW JAY JET JOB JOG JOY JUG KEN KEY KID KIN KIT ' +
+  'LAB LAD LAG LAM LAP LAW LAY LEG LET LID LIE LIP LIT LOG LOT LOW MAD MAN MAP MAR MAT MAY MEN MET MIX MOB MOM MOP MUD MUG ' +
+  'NAP NET NEW NOD NOR NOT NOW NUT OAK OAR ODD OFF OIL OLD ONE OPT ORB OUR OUT OWL OWN ' +
+  'PAD PAN PAR PAT PAW PAY PEA PEN PER PET PIE PIG PIN PIT PLY POD POP POT PRY PUN PUT ' +
+  'RAG RAM RAN RAP RAT RAW RAY RED RIB RID RIG RIM RIP ROB ROD ROE ROT ROW RUB RUG RUM RUN ' +
+  'SAD SAG SAP SAT SAW SAY SEA SEE SEW SEX SHE SHY SIC SIR SIT SIX SKI SKY SLY SOB SON SOW SOY SPA SPY STY SUB SUN ' +
+  'TAB TAG TAN TAP TAR TEA TED TEN THE TIE TIN TIP TOE TON TOP TOT TOW TOY TRY TUB TUG TWO ' +
+  'USE VAN VAT VET VIA VOW WAG WAR WAS WAX WAY WEB WED WET WHO WHY WIN WIT WOE WON YAK YAM YAP YAW YEN YES YET YOU ZIP ZOO'
+).split(' ');
+
+const WORDS_4 = (
+  'ABLE ACID AGED ALSO AREA ARMY ATOM AWAY BABY BAKE ' +
+  'BALL BAND BANK BARE BARK BARN BASE BASH BEAM BEAN ' +
+  'BEAR BEAT BEEN BEER BELL BELT BEND BEST BETA BIKE ' +
+  'BILL BIND BIRD BITE BITS BLEW BLUE BOAT BODY BOIL ' +
+  'BOLD BOLT BOMB BOND BONE BOOM BOOT BORE BORN BOSS ' +
+  'BOTH BOWL BULB BULK BURN BUSH BUSY CAGE CAKE CALF ' +
+  'CALL CALM CAME CANE CAPE CARD CARE CARP CART CASE ' +
+  'CASH CAST CELL CENT CHAT CHEF CHEW CHIP CHOP CITY ' +
+  'CLAY CLIP CLOCK CLOSE CLOTH CLOUD CLUB CLUE COAL COAT ' +
+  'COIL COIN COLD COME COMB COOK COOL COPE COPY CORE ' +
+  'CORK CORN COST COVE COZY CRAB CREW CRIB CROW CUB ' +
+  'CUFF CURE CURL CUTE DAILY DAME DANCE DARK DARN DART ' +
+  'DATE DAWN DEAD DEAL DEAR DEBT DEED DEEP DEER DELAY ' +
+  'DEMO DENT DENY DESK DIAL DIED DIET DIME DINE DING ' +
+  'DIRT DISH DIVE DOCK DOLL DOME DONE DOOR DOSE DOVE ' +
+  'DOWN DRAG DRAW DRESS DRIED DRIP DRIVE DROP DRUM DUCK ' +
+  'DUDE DULL DUNE DUST DUTY EACH EAGER EAGLE EARL EARN ' +
+  'EARS EASY ECHO EDGE EDIT EGGS ELSE EMIT ENDS ENVY ' +
+  'EVER EVIL EXAM EXIT EYES FACE FACT FADE FAIL FALL ' +
+  'FAME FANS FARE FARM FAST FATE FATS FEAR FEED FEEL ' +
+  'FEET FELL FELT FENCE FIELD FIFTH FIGHT FILL FILM FIND ' +
+  'FINE FIRE FIRM FIRST FISH FIST FLAG FLAME FLAT FLEA ' +
+  'FLED FLEET FLESH FLIP FLOOD FLOW FLU FOAM FOCUS FOLD ' +
+  'FOLK FOND FONT FOOD FOOT FORD FORK FORM FORT FOUND ' +
+  'FOUR FRAME FREE FROG FROM FRONT FROST FRUIT FUEL FULL ' +
+  'FUND FURY GALA GALE GAME GATE GAVE GAZE GEAR GENE ' +
+  'GET GILL GIRL GIVE GLAD GLASS GLEE GLUE GOAL GOAT ' +
+  'GOLD GOLF GONE GOOD GOWN GRAB GRAM GRAND GRANT GRAPH ' +
+  'GRASP GRASS GRAY GREAT GREED GREEN GREET GRID GRILL GRIM ' +
+  'GRIN GRIP GROW GRUB GUARD GUESS GUEST GUILD GULF GUST ' +
+  'HAIR HALF HALL HALT HAND HANG HARM HARP HAST HATE ' +
+  'HAUL HAVE HAWK HAZE HEAD HEAP HEAR HEAT HEEL HELD ' +
+  'HELL HELP HEMP HENCE HERE HERO HIDE HIGH HILL HINT ' +
+  'HIRE HISS HIST HOLE HOLY HOME HONE HOOD HOOK HOPE ' +
+  'HORN HORSE HOST HOUR HUGE HULL HUNT HURT HUSH HUT ' +
+  'ICE IDEA IDLE INCH INTO IRON ITEM ROTE WORD PLAY ' +
+  'MELT TILE COOL'
+).split(' ');
+
+const WORDS_5 = (
+  'ABOUT ACUTE ADOPT AHEAD ALERT ALLOW ALTER ANGLE APART ARISE ' +
+  'ARROW ATLAS AWFUL BADLY BALMY BEAD BEAN BEAST BEGIN BEHIND ' +
+  'BELL BERRY BETTER BIRD BLANK BLEND BLOCK BOAST BOIL BOMB ' +
+  'BOOT BOTH BRAIN BREEZE BRIEF BROAD BRUSH BUDGET BULL BUTTER ' +
+  'CABIN CAKE CANCEL CANOE CAPTAIN CART CAST CATCH CENT CHAIR ' +
+  'CHANGE CHEAP CHEER CHESS CHIN CHOOSE CHORUS CITY CLAP CLEAR ' +
+  'CLINIC CLOTH CLUE COFFEE COLLAR COLOR COMIC COMMON COMPARE CONDUCT ' +
+  'CONGRESS CONSIST CONTEXT CONTROL COPE CORRECT COUCH COUNTY CRACK CRAZY ' +
+  'CREDIT CROP CRUEL CULTURE CURVE CYCLE'
+).split(' ');
+
+const WORDS_6 = (
+  'ABSENT ACCESS ACTION AFFORD AGENDA ALREADY ANSWER ARRANGE ASIDE ASSIST ' +
+  'ATHLETE AUTHOR AVERAGE AWARD BARGAIN BASIC BECAUSE BEFORE BEHALF BELOW ' +
+  'BESIDE BISHOP BLADE BLAST BLOOD BLUNT BORDER BOUGHT BREAD BRIEF ' +
+  'BROAD BROOM BUDGET BURDEN BUTTER CANCER CANOE CAPTURE CAREER CARPET ' +
+  'CAUGHT CEDAR CHANCE CHAOS CHARM CHEER CHEST CHILD CHURCH CLASS ' +
+  'CLICK CLIMATE CLOCK COACH COAT COIN COMING COMMON COMPLEX CONCLUDE ' +
+  'CONFIRM CONSIST CONTAIN COPE CORE CORRECT COUNTY COURT CRACK CREDIT ' +
+  'CROP CULTURE CURRENT CUSTOM BRIDGE'
+).split(' ');
+
+// Dedupe (a few words appear in more than one length group), keep only
+// 3–6 letters (a stray longer word in a group is dropped), and sort.
+export const WORDS = [...new Set([...WORDS_3, ...WORDS_4, ...WORDS_5, ...WORDS_6])]
+  .filter((w) => w.length >= 3 && w.length <= 6).sort();
+const WORD_SET = new Set(WORDS);
+
+export function wordCount() {
+  return WORDS.length;
+}
+
+export function isWord(w) {
+  return WORD_SET.has(w);
+}
+
+// Can `word` be built from these tiles? Each tile is used at most once.
+// A Wild tile counts as any letter (its assigned letter, when set).
+export function canForm(word, tiles) {
+  const pool = tiles.map((t) => (t.type === 'wild' ? (t.assigned || null) : t.letter));
+  const wilds = pool.filter((l) => l === null).length;
+  const counts = new Map();
+  for (const l of pool) {
+    if (l !== null) counts.set(l, (counts.get(l) ?? 0) + 1);
+  }
+  let wildLeft = wilds;
+  for (const ch of word) {
+    const have = counts.get(ch) ?? 0;
+    if (have > 0) counts.set(ch, have - 1);
+    else if (wildLeft > 0) wildLeft--;
+    else return false;
+  }
+  return true;
+}
+
+// First dictionary word formable from this rack (or null). Used to
+// guarantee every dealt rack has at least one legal word.
+export function findFormableWord(tiles) {
+  for (const w of WORDS) {
+    if (w.length > tiles.length) continue;
+    if (canForm(w, tiles)) return w;
+  }
+  return null;
+}
+
+// Scrabble-style frequency bag for drawing fresh tiles.
+const BAG =
+  'AAAAAAAAABBCCDDDDEEEEEEEEEEEEFFGGGHHIIIIIIIIIJKLLLLMMNNNNNNOOOOOOOOPPQRRRRRRSSSSTTTTTTUUUUVVWWXYYZ';
+export function drawLetter(rng) {
+  return BAG[Math.floor(rng() * BAG.length)];
+}
+
+export function hasVowel(tiles) {
+  return tiles.some((t) => 'AEIOU'.includes(t.letter));
+}
