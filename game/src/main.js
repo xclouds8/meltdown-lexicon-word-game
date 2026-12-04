@@ -18,6 +18,7 @@ import { scoreWord, isStale, MAX_COMBO } from './scoring.js';
 import { SHIFT_COUNT, shiftDef, rackSizeFor, rotStartFor } from './shifts.js';
 import { COOLANTS, drawCoolantChoices, applyCoolant } from './coolants.js';
 import { drawTitle, drawHowto, drawPlay, drawCoolant, drawEnd, hits, W, H } from './screens.js';
+import { pad6 } from './ui_hud.js';
 import { ensureAudio, setMuted, sfxClick, sfxGood, sfxBad, sfxRotten, sfxClear, sfxMeltdown } from './audio.js';
 
 const canvas = document.getElementById('game');
@@ -74,6 +75,12 @@ function newRun(seedNum) {
     shiftsCleared: 0,
     receipt: '',
     feedback: null,
+    preview: null,
+    // Last tile that rotted (for the worked cause -> effect example):
+    // { letter, rotBefore, word, drain }.
+    lastRotEvent: null,
+    // Last coolant effect (for the coolant banner): { id, letter, rotBefore, rotAfter }.
+    lastCoolantEffect: null,
     coolantsOwned: [],
     coolantChoices: [],
     hasSlowBurn: false,
@@ -94,7 +101,7 @@ function newRun(seedNum) {
   return state;
 }
 
-let state = newRun(shot ? seed : (Date.now() % 2147483647));
+let state = newRun(params.get('seed') ? seed : (Date.now() % 2147483647));
 
 // The ROT SHIELD coolant protects the lowest-rot tile of the shift.
 function applyShield() {
@@ -161,12 +168,16 @@ function checkMeltdown() {
 }
 
 // Shared post-submit rot tick + rotten drain. `usedIds` are the tiles spent
-// in this word (empty on an invalid word). Returns newly rotten tiles.
+// in this word (empty on an invalid word). Returns newly rotten tiles, each
+// with its rot BEFORE the tick (rotBefore) so the worked example can show
+// the real cause -> effect.
 function postSubmitRot(usedIds) {
   const shieldedIds = new Set(state.rack.filter((t) => t.shielded).map((t) => t.id));
+  const beforeRot = new Map(state.rack.map((t) => [t.id, t.rot]));
   state.submitCount++;
   const skipTick = state.hasSlowBurn && state.submitCount % 2 === 1;
   const newly = tickRot(state.rack, usedIds, { slowBurn: state.hasSlowBurn, tickEveryOther: skipTick, shieldedIds });
+  for (const t of newly) t.rotBefore = beforeRot.get(t.id) ?? 1;
   applyShield();
   return newly;
 }
@@ -179,12 +190,82 @@ function rottenDrain(usedIds) {
   return n * ROTTEN_DRAIN;
 }
 
+// Which tiles would a word string spend? First unused tile carrying each
+// letter (a Wild stands for any unmatched letter) — the same rule as typing.
+function tilesForWord(word) {
+  const usedIds = [];
+  const taken = new Set();
+  for (const ch of word) {
+    const tile = state.rack.find((t) => !taken.has(t.id) && t.type !== 'wild' && t.letter === ch)
+      || state.rack.find((t) => !taken.has(t.id) && t.type === 'wild');
+    if (!tile) return null;
+    taken.add(tile.id);
+    usedIds.push(tile.id);
+  }
+  return usedIds;
+}
+
+// Predict a submit WITHOUT mutating anything — the same math submitWord
+// uses (points at the next combo, restore, rotten drain, tiles that would
+// rot out). Returns null when the word cannot be built from the rack.
+function computePreview(word, usedIds) {
+  if (!usedIds) return null;
+  if (word.length < 3) return { word, valid: false, reason: 'TOO SHORT' };
+  if (word.includes('?')) return { word, valid: false, reason: 'WILD NEEDS A LETTER' };
+  const usedSet = new Set(usedIds);
+  if (!isWord(word) || !canForm(word, state.rack)) return { word, valid: false, reason: 'NOT A WORD' };
+  const used = usedIds.map((id) => state.rack.find((t) => t.id === id)).filter(Boolean);
+  const stale = isStale(word, state.playedWords);
+  const restore = restoreFor(word.length, stale);
+  const drain = rottenDrain(usedSet);
+  const comboNext = Math.min(MAX_COMBO, Math.max(1, state.streak + 1));
+  const res = scoreWord(word, used, comboNext, { leadLining: state.hasLeadLining });
+  const rottenCleared = used.filter((t) => t.rotten).length;
+  // Tiles that would rot out on this submit: unused, not cryo/shielded/
+  // rotten, ticking to 0 (volatile ticks 2). Slow Burn skips every other word.
+  const nextCount = state.submitCount + 1;
+  const skipTick = state.hasSlowBurn && nextCount % 2 === 1;
+  const willRot = [];
+  if (!skipTick) {
+    for (const t of state.rack) {
+      if (usedSet.has(t.id) || t.rotten || t.type === 'cryo' || t.shielded) continue;
+      const step = t.type === 'volatile' ? 2 : 1;
+      if (t.rot - step <= 0) willRot.push(t.type === 'wild' ? (t.assigned || '?') : t.letter);
+    }
+  }
+  const stabAfter = clampStability(state.stability - BURN_PER_WORD + restore - drain);
+  return {
+    word, valid: true, base: res.base, combo: comboNext, points: res.points,
+    restore, drain, stabAfter, stabDelta: stabAfter - state.stability,
+    rottenCleared, willRot, stale,
+  };
+}
+
+// Preview for the tiles currently selected (the BUILD slot).
+function previewForSelection() {
+  if (state.selected.length === 0) return null;
+  return computePreview(currentWord(), [...state.selected]);
+}
+
 function clearSelection() {
   for (const t of state.rack) {
     if (t.type === 'wild') t.assigned = null;
   }
   state.selected = [];
   state.wildPending = null;
+}
+
+// Record the first newly rotten tile (prefer a real letter over a Wild)
+// as the worked cause -> effect example.
+function recordRotEvent(newly, word) {
+  if (newly.length === 0) return;
+  const t = newly.find((x) => x.type !== 'wild') || newly[0];
+  state.lastRotEvent = {
+    letter: t.type === 'wild' ? '?' : t.letter,
+    rotBefore: t.rotBefore ?? 1,
+    word,
+    drain: ROTTEN_DRAIN,
+  };
 }
 
 function submitWord() {
@@ -219,6 +300,7 @@ function submitWord() {
       state.streak = 0;
       state.combo = 1;
     }
+    recordRotEvent(newly, word);
     clearSelection();
     state.feedback = {
       text: `${word} — ${isWord(word) ? 'NOT IN RACK' : 'NOT A WORD'}${saved ? ' · HOT STREAK SAVED COMBO' : ' · COMBO LOST'}`,
@@ -239,6 +321,7 @@ function submitWord() {
   state.combo = Math.min(MAX_COMBO, Math.max(1, state.streak));
   state.maxCombo = Math.max(state.maxCombo, state.combo);
   const res = scoreWord(word, used, state.combo, { leadLining: state.hasLeadLining });
+  const scoreBefore = state.score;
   state.score += res.points;
   state.quotaProgress += res.points;
   state.stability = clampStability(state.stability - BURN_PER_WORD + restore - drain);
@@ -247,20 +330,23 @@ function submitWord() {
   if (!state.bestWord || res.points > state.bestWord.points) state.bestWord = { word, points: res.points };
 
   const rottenCleared = used.filter((t) => t.rotten).length;
-  const parts = [`${word} +${restore} STAB`];
+  // Decomposed receipt: every number reconciles — base x combo = points,
+  // stability restore, rot cleared, score before -> after.
+  const parts = [`${res.base} pts × COMBO x${state.combo} = +${res.points}`, `+${restore} STAB`];
   if (rottenCleared > 0) parts.push(`${rottenCleared} ROT CLEARED`);
   if (stale) parts.push('STALE — HALF RESTORE');
-  parts.push(`x${state.combo}`);
+  parts.push(`SCORE ${pad6(scoreBefore)} → ${pad6(state.score)}`);
   state.receipt = parts.join(' · ');
-  state.feedback = { text: `+${res.points} POINTS`, kind: 'good' };
+  state.feedback = { text: `${word} +${res.points} POINTS`, kind: 'good' };
 
   // Replace spent tiles, then tick the rest.
   replaceTiles(state.rack, usedIds, state.rng, rotStartFor(state.shift));
   const newly = postSubmitRot(usedIds);
+  recordRotEvent(newly, word);
   if (newly.length > 0) {
     state.streak = 0;
     state.combo = 1;
-    state.feedback = { text: `+${res.points} POINTS · A TILE ROTTED — COMBO LOST`, kind: 'good' };
+    state.feedback = { text: `${word} +${res.points} POINTS · A TILE ROTTED — COMBO LOST`, kind: 'good' };
     sfxRotten();
   }
   state.selected = [];
@@ -324,6 +410,7 @@ function selectLetter(ch) {
   const tile = state.rack.find((t) => !state.selected.includes(t.id) && t.type !== 'wild' && t.letter === ch);
   if (tile) {
     state.selected.push(tile.id);
+    state.feedback = null;
     sfxClick();
     return;
   }
@@ -332,6 +419,7 @@ function selectLetter(ch) {
   if (wild) {
     wild.assigned = ch;
     state.selected.push(wild.id);
+    state.feedback = null;
     sfxClick();
   }
 }
@@ -350,6 +438,7 @@ function clickTile(tile) {
   }
   state.selected.push(tile.id);
   if (tile.type === 'wild') state.wildPending = tile.id;
+  state.feedback = null;
   sfxClick();
 }
 
@@ -447,7 +536,8 @@ canvas.addEventListener('pointerdown', (e) => {
     if (card) {
       const picked = state.coolantChoices[card.index];
       const line = applyCoolant(state, picked.id);
-      state.receipt = line;
+      // The receipt keeps the clearing word's decomposed math; the coolant
+      // pick is announced in the feedback line and the coolant banner.
       state.feedback = { text: `${picked.name} PICKED`, kind: 'good' };
       if (picked.id === 'reroll') state.hasReroll = true;
       sfxClear();
@@ -468,6 +558,142 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 // ---------------------------------------------------------------- staged screenshots
+//
+// ONE deterministic recorded playthrough (seed 5, 82 actions, win 1680):
+// a list of real actions recorded by driving the game itself. Every ?shot=
+// replays the same sequence and stops at its snapshot point, so score /
+// stability / shift / quota / coolant counts cannot diverge between shots.
+// Cover/pressure at action 44 (shift 6, score 672, combo x4, rotten N on
+// the rack), coolant at 72 (shift 10, rot-shield re-cooled A 2→3), end at
+// 81 (SHIFT 10 CLEARED, score 1680). Actions:
+// {t:'w', w:'WORD'} type + submit · {t:'c', i:0} pick coolant choice i ·
+// {t:'n'} new rack. Snapshots: `after` = index of the last action played;
+// `select` = a word to select (not submit) for the pressure shot.
+const SCRIPTED = {
+  seed: 5,
+  actions: [
+    { t: 'w', w: 'ARE' },
+    { t: 'w', w: 'FAT' },
+    { t: 'w', w: 'ROE' },
+    { t: 'w', w: 'SEE' },
+    { t: 'c', i: 2 },
+    { t: 'w', w: 'ARMY' },
+    { t: 'w', w: 'ROW' },
+    { t: 'w', w: 'MET' },
+    { t: 'w', w: 'SAD' },
+    { t: 'c', i: 1 },
+    { t: 'w', w: 'AHA' },
+    { t: 'w', w: 'ALERT' },
+    { t: 'w', w: 'NET' },
+    { t: 'w', w: 'HUE' },
+    { t: 'w', w: 'AGO' },
+    { t: 'c', i: 2 },
+    { t: 'w', w: 'ISE' },
+    { t: 'w', w: 'AREA' },
+    { t: 'w', w: 'ION' },
+    { t: 'w', w: 'ONE' },
+    { t: 'w', w: 'SOB' },
+    { t: 'w', w: 'LLE' },
+    { t: 'w', w: 'SEE' },
+    { t: 'w', w: 'LNH' },
+    { t: 'w', w: 'LNH' },
+    { t: 'w', w: 'LNH' },
+    { t: 'w', w: 'LNH' },
+    { t: 'w', w: 'LNH' },
+    { t: 'w', w: 'LNH' },
+    { t: 'w', w: 'LNH' },
+    { t: 'w', w: 'SON' },
+    { t: 'c', i: 0 },
+    { t: 'w', w: 'ALE' },
+    { t: 'w', w: 'SEW' },
+    { t: 'w', w: 'BORN' },
+    { t: 'w', w: 'LET' },
+    { t: 'w', w: 'FAN' },
+    { t: 'w', w: 'ALL' },
+    { t: 'c', i: 0 },
+    { t: 'w', w: 'VJR' },
+    { t: 'w', w: 'VAN' },
+    { t: 'w', w: 'JET' },
+    { t: 'w', w: 'RID' },
+    { t: 'w', w: 'TIE' },
+    { t: 'w', w: 'POP' },
+    { t: 'w', w: 'BIN' },
+    { t: 'c', i: 0 },
+    { t: 'w', w: 'EQO' },
+    { t: 'w', w: 'EGO' },
+    { t: 'w', w: 'AIR' },
+    { t: 'w', w: 'ATOM' },
+    { t: 'w', w: 'HERE' },
+    { t: 'w', w: 'AGE' },
+    { t: 'w', w: 'AGO' },
+    { t: 'c', i: 2 },
+    { t: 'w', w: 'LET' },
+    { t: 'w', w: 'SEE' },
+    { t: 'w', w: 'HATE' },
+    { t: 'w', w: 'HATE' },
+    { t: 'w', w: 'UEA' },
+    { t: 'w', w: 'INK' },
+    { t: 'w', w: 'AGE' },
+    { t: 'w', w: 'LIE' },
+    { t: 'c', i: 0 },
+    { t: 'w', w: 'ARISE' },
+    { t: 'w', w: 'HIM' },
+    { t: 'w', w: 'NUT' },
+    { t: 'w', w: 'AIR' },
+    { t: 'w', w: 'SLY' },
+    { t: 'w', w: 'ARISE' },
+    { t: 'w', w: 'BIN' },
+    { t: 'w', w: 'WAX' },
+    { t: 'c', i: 0 },
+    { t: 'w', w: 'OIH' },
+    { t: 'w', w: 'OIL' },
+    { t: 'w', w: 'HIGH' },
+    { t: 'w', w: 'DARK' },
+    { t: 'w', w: 'ARISE' },
+    { t: 'w', w: 'LIP' },
+    { t: 'w', w: 'ASW' },
+    { t: 'w', w: 'ASH' },
+    { t: 'w', w: 'WIN' },
+  ],
+  snapshots: {
+    cover: { after: 44 },
+    pressure: { after: 44, select: 'BIN' },
+    coolant: { after: 72 },
+    end: { after: 81 },
+  },
+};
+
+function replayScripted(name) {
+  const snap = SCRIPTED.snapshots[name];
+  if (!snap || snap.after < 0 || SCRIPTED.actions.length === 0) return false;
+  state = newRun(SCRIPTED.seed);
+  // Mirror the recorder's start(): advanceFromHowto() calls startShift(1),
+  // which re-deals the rack — the recorded words were played on that
+  // second rack, not the one newRun dealt. Without this the replay
+  // diverges at the first replacement.
+  startShift(1);
+  for (let i = 0; i <= snap.after && i < SCRIPTED.actions.length; i++) {
+    const a = SCRIPTED.actions[i];
+    if (a.t === 'w') {
+      for (const ch of a.w) selectLetter(ch);
+      submitWord();
+    } else if (a.t === 'c') {
+      const picked = state.coolantChoices[a.i];
+      if (!picked) return false;
+      applyCoolant(state, picked.id);
+      state.feedback = { text: `${picked.name} PICKED`, kind: 'good' };
+      if (picked.id === 'reroll') state.hasReroll = true;
+      startShift(state.shift + 1);
+    } else if (a.t === 'n') {
+      newRack();
+    }
+    if (state.screen === 'end') break;
+  }
+  if (snap.select) {
+    for (const ch of snap.select) selectLetter(ch);
+  }
+  return true;
+}
 
 function stageShot(name) {
   if (name === 'howto') {
@@ -475,63 +701,8 @@ function stageShot(name) {
     state.returnTo = 'title';
     return;
   }
-  if (name === 'coolant') {
-    state.screen = 'coolant';
-    state.shift = 3;
-    state.quota = shiftDef(3).quota;
-    state.quotaProgress = 100;
-    state.score = 340;
-    state.stability = 71;
-    state.combo = 4;
-    state.streak = 4;
-    state.coolantsOwned = ['rot-shield'];
-    state.coolantChoices = [COOLANTS[0], COOLANTS[1], COOLANTS[3]];
-    return;
-  }
-  if (name === 'end') {
-    state.screen = 'end';
-    state.endKind = 'cleared';
-    state.score = 2840;
-    state.bestWord = { word: 'BRIDGE', points: 196 };
-    state.wordsPlayed = 34;
-    state.maxCombo = 8;
-    state.shiftsCleared = 10;
-    state.shift = 10;
-    return;
-  }
-  if (name === 'cover') {
-    // The decision frame: shift 8, quota 120/200, stability 38%, combo x3,
-    // one ROTTEN tile draining, one tile at 1 tick from rotting, receipt
-    // frozen from the last word ROTE.
-    state.screen = 'play';
-    state.shift = 8;
-    state.quota = shiftDef(8).quota;
-    state.quotaProgress = 120;
-    state.score = 1240;
-    state.stability = 38;
-    state.combo = 3;
-    state.streak = 3;
-    state.maxCombo = 5;
-    state.wordsPlayed = 12;
-    state.bestWord = { word: 'ROTE', points: 72 };
-    state.playedWords = ['ROTE', 'GAME', 'WORD', 'CORE', 'PLAY'];
-    const mk = (letter, type, rot, maxRot, rotten = false, id) => ({
-      id, letter, type, rot, maxRot,
-      rotten, shielded: false, assigned: null,
-    });
-    state.rack = [
-      mk('R', 'standard', 4, 4, false, 5001),
-      mk('O', 'standard', 3, 4, false, 5002),
-      mk('T', 'standard', 2, 4, false, 5003),
-      mk('E', 'standard', 0, 4, true, 5004),
-      mk('A', 'standard', 1, 4, false, 5005),
-      mk('L', 'cryo', Infinity, Infinity, false, 5006),
-      mk('M', 'volatile', 2, 2, false, 5007),
-      mk('P', 'lead', 4, 4, false, 5008),
-    ];
-    state.selected = [];
-    state.receipt = 'ROTE +18 STAB · 2 ROT CLEARED · x4';
-    state.feedback = null;
+  if (name === 'cover' || name === 'pressure' || name === 'coolant' || name === 'end') {
+    if (!replayScripted(name)) state.screen = 'title';
     return;
   }
 }
@@ -550,12 +721,18 @@ window.LEXICON = {
     stability: state.stability,
     combo: state.combo,
     streak: state.streak,
+    maxCombo: state.maxCombo,
+    submitCount: state.submitCount,
+    shiftsCleared: state.shiftsCleared,
     wordsPlayed: state.wordsPlayed,
     playedWords: [...state.playedWords],
     bestWord: state.bestWord,
     receipt: state.receipt,
     feedback: state.feedback,
-    rack: state.rack.map((t) => ({ letter: t.letter, type: t.type, rot: t.rot, rotten: t.rotten, assigned: t.assigned })),
+    preview: state.preview,
+    lastRotEvent: state.lastRotEvent,
+    lastCoolantEffect: state.lastCoolantEffect,
+    rack: state.rack.map((t) => ({ id: t.id, letter: t.letter, type: t.type, rot: t.rot, maxRot: t.maxRot, rotten: t.rotten, shielded: t.shielded, assigned: t.assigned })),
     selected: [...state.selected],
     word: currentWord(),
     coolantsOwned: [...state.coolantsOwned],
@@ -572,6 +749,7 @@ window.LEXICON = {
     const picked = state.coolantChoices[i];
     if (!picked) return false;
     applyCoolant(state, picked.id);
+    state.feedback = { text: `${picked.name} PICKED`, kind: 'good' };
     if (picked.id === 'reroll') state.hasReroll = true;
     startShift(state.shift + 1);
     return true;
@@ -586,6 +764,23 @@ window.LEXICON = {
   setStability: (v) => { state.stability = v; },
   setShift: (n, progress = 0) => { state.shift = n; state.quota = shiftDef(n).quota; state.quotaProgress = progress; },
   findWord: () => findFormableWord(state.rack),
+  findAllWords: () => WORDS.filter((w) => w.length <= state.rack.length && canForm(w, state.rack)),
+  findNonWord: () => {
+    const letters = state.rack.map((t) => (t.type === 'wild' ? 'A' : t.letter));
+    for (let i = 0; i < letters.length; i++) {
+      for (let j = 0; j < letters.length; j++) {
+        for (let k = 0; k < letters.length; k++) {
+          if (i === j || j === k || i === k) continue;
+          const cand = letters[i] + letters[j] + letters[k];
+          if (!isWord(cand)) return cand;
+        }
+      }
+    }
+    return null;
+  },
+  previewFor: (w) => computePreview(w, tilesForWord(w)),
+  previewAll: () => WORDS.filter((w) => w.length <= state.rack.length && canForm(w, state.rack))
+    .map((w) => computePreview(w, tilesForWord(w))).filter(Boolean),
   findWordWith: (ch) => WORDS.find((w) => w.includes(ch) && canForm(w, state.rack)) || null,
   findFreshWordWithout: (ch) => WORDS.find((w) => !w.includes(ch) && canForm(w, state.rack) && !isStale(w, state.playedWords)) || null,
   checkWord: (w) => isWord(w),
@@ -598,11 +793,19 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  state.uiTime += dt;
+  // Staged shots freeze the UI clock (blink + rot-1 pulse sit at fixed
+  // bright values) so re-captures of the same ?shot= are byte-stable.
+  if (shot) state.uiTime = Math.PI / 8;
+  else state.uiTime += dt;
 
+  // Live preview for the BUILD slot, recomputed every frame from the
+  // current selection (cheap: only when tiles are selected).
+  state.preview = state.screen === 'play' ? previewForSelection() : null;
+
+  const coverShot = shot === 'cover' || shot === 'pressure' || shot === 'coolant';
   if (state.screen === 'title') drawTitle(ctx, state, state.uiTime);
   else if (state.screen === 'howto') drawHowto(ctx, state);
-  else if (state.screen === 'play') drawPlay(ctx, state, state.uiTime, shot === 'cover');
+  else if (state.screen === 'play') drawPlay(ctx, state, state.uiTime, coverShot);
   else if (state.screen === 'coolant') drawCoolant(ctx, state, state.uiTime);
   else if (state.screen === 'end') drawEnd(ctx, state, state.uiTime);
 
