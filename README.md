@@ -15,9 +15,9 @@ Open `game/index.html` in a desktop browser (or `node serve.ts` and visit http:/
 - Every word burns 5 stability and ticks down the tiles you did not use; a tile at 0 turns ROTTEN (red) and drains 3 stability per word until you spend it
 - Restore: 3 letters +10 · 4 letters +18 · 5+ letters +30 · stale word = half · stability 0% = MELTDOWN · clear SHIFT 10 to win
 - **Live preview:** while you build a word, the BUILD slot shows the predicted points, stability change, and which tiles will rot out — before you commit
-- **Decomposed receipt:** after each word, the receipt shows the points math (`22 pts × COMBO x4 = +88`), the stability restore, rotten tiles cleared, and the score before → after
+- **Decomposed receipt:** after each word, the receipt names the word and its role (`LAST WORD RELAY · 22 pts × COMBO x4 = +88`), the stability restore, rotten tiles cleared, and the score before → after — while you build the next word the preview is labelled `NEXT WORD`, so the two numbers never read as a conflict
 - **Staircase rack:** tiles sit hottest → coolest down a staircase ending at a red MELT LINE, so rot is a position, not just a number; a shield badge marks rot-immune tiles
-- **Staged screenshots:** `?shot=cover|pressure|coolant|end&seed=N` replays one recorded playthrough and stops at a defined snapshot, so all four shots share one game state
+- **Staged screenshots:** `?shot=cover|howto|coolant|end&seed=N` replays one recorded playthrough (seed 5: 82 actions, win 1680) and stops at a defined snapshot, so all four shots share one game state — cover (play frame with the LAST WORD receipt + NEXT WORD preview), how-to-play (rules, controls, twist, all 5 tile types, all 6 coolants), coolant-pick (the 6 cards between shifts), end (SHIFT 10 CLEARED)
 
 ## Structure
 
