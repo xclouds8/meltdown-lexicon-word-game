@@ -137,15 +137,16 @@ export function drawHowto(ctx, state) {
     'At 0 a tile turns ROTTEN (red): it drains 3 stability',
     'per word until you spend it. Spending one pays +10.',
   ]);
-  panelBox(ctx, 40, 326, 580, 190, 'STABILITY — 0% = MELTDOWN');
-  bodyLines(ctx, 58, 378, [
+  panelBox(ctx, 40, 326, 580, 210, 'STABILITY — 0% = MELTDOWN');
+  bodyLines(ctx, 58, 376, [
     'Every word BURNS 5 stability.',
     'Restore: 3 letters +10 · 4 letters +18 · 5+ letters +30.',
     'Repeating a word (or its anagram) restores HALF.',
     'NEW RACK costs 10 stability. Combo grows with each',
     'valid word in a row; it breaks on an invalid word',
-    'or a newly rotten tile.',
-  ]);
+    'or a newly rotten tile. Each shift has a POINTS',
+    'quota — reach it to clear the shift.',
+  ], 17);
 
   panelBox(ctx, 660, 120, 580, 190, 'TILE TYPES — 5');
   ctx.font = '700 18px Arial, sans-serif';
@@ -157,7 +158,7 @@ export function drawHowto(ctx, state) {
     ctx.fillStyle = COLORS.text;
     ctx.fillText('— ' + TILE_TYPES[id].desc, 800, y);
   });
-  panelBox(ctx, 660, 326, 580, 190, 'COOLANTS — 6');
+  panelBox(ctx, 660, 326, 580, 210, 'COOLANTS — 6');
   const COOLANT_SHORT = {
     'slow-burn': 'rot ticks every other word',
     reroll: 'new rack once per shift',
@@ -179,9 +180,6 @@ export function drawHowto(ctx, state) {
   ctx.fillStyle = COLORS.muted;
   ctx.font = '700 18px Arial, sans-serif';
   ctx.fillText('CLICK TILES OR TYPE LETTERS · ENTER SUBMIT · BACKSPACE UNDO · ESC HELP · R RESTART · M MUTE', 640, 556);
-  ctx.fillStyle = COLORS.muted;
-  ctx.font = '700 16px Arial, sans-serif';
-  ctx.fillText('R · H · M ACT ONLY WHEN THAT LETTER IS NOT ON YOUR RACK — TYPING ALWAYS WINS', 640, 580);
   const blink = 0.55 + 0.45 * Math.sin(state.uiTime * 4);
   ctx.fillStyle = `rgba(234,246,250,${blink})`;
   ctx.font = '900 24px Arial, sans-serif';
@@ -193,9 +191,12 @@ export function drawHowto(ctx, state) {
 
 function playLayout(cover) {
   if (cover) {
+    // Cover layout: no coolant banner, no tile legend (both moved to
+    // their own screens), so the worked example drops to the freed
+    // bottom row and the frame breathes.
     return {
       hudY: 158, hudH: 66, wordY: 228, feedbackY: 310, rackY: 340,
-      receiptY: 493, coolantY: 521, buttonsY: 553, exampleY: 609, legendY: 657, legendH: 52,
+      receiptY: 493, coolantY: 521, buttonsY: 553, exampleY: 640, legendY: 657, legendH: 52,
     };
   }
   return {
@@ -223,14 +224,14 @@ function drawWorkedExample(ctx, state, y) {
   const GAP = 12;
   const TILE = 40;
   ctx.font = FONT;
-  const segRot = `ROT ${ev.rotBefore}`;
+  // One short line: the before tile's ring already shows its rot, so no
+  // "ROT N" text segment — tile → word played without it → ROTTEN tile.
   const segPlayed = `PLAYED '${ev.word}' WITHOUT IT`;
-  const segRotten = `ROTTEN · −${ev.drain} STAB / WORD UNTIL SPENT`;
+  const segRotten = `ROTTEN · −${ev.drain} STAB / WORD`;
   ctx.font = ARROW_FONT;
   const arrowW = ctx.measureText('→').width;
   ctx.font = FONT;
-  const totalW = TILE + GAP + ctx.measureText(segRot).width + GAP + arrowW + GAP
-    + ctx.measureText(segPlayed).width + GAP + arrowW + GAP + TILE + GAP
+  const totalW = TILE + GAP + ctx.measureText(segPlayed).width + GAP + arrowW + GAP + TILE + GAP
     + ctx.measureText(segRotten).width;
   let x = 640 - totalW / 2;
   // Mini tiles: 40px, before (rot N) and after (ROTTEN red).
@@ -252,10 +253,6 @@ function drawWorkedExample(ctx, state, y) {
   const mid = y + 26;
   miniTile(x, ev.letter, ev.rotBefore, false);
   x += TILE + GAP;
-  ctx.fillStyle = COLORS.text;
-  ctx.font = FONT;
-  ctx.fillText(segRot, x, mid);
-  x += ctx.measureText(segRot).width + GAP;
   ctx.fillStyle = COLORS.cyan;
   ctx.font = ARROW_FONT;
   ctx.fillText('→', x, mid + 1);
@@ -323,7 +320,9 @@ export function drawPlay(ctx, state, uiTime, cover = false) {
     ctx.fillStyle = COLORS.text;
     ctx.font = '900 18px Arial, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(`QUOTA ${state.quotaProgress}/${state.quota}`, 640, qy + 18);
+    // Quota is points (quotaProgress += word points): label the units so
+    // the bar cannot be read against the total score.
+    ctx.fillText(`QUOTA ${state.quotaProgress}/${state.quota} PTS`, 640, qy + 18);
   } else drawTopBar(ctx, state, L.topBarY);
   drawHudRow(ctx, state, L.hudY, L.hudH);
 
@@ -358,7 +357,9 @@ export function drawPlay(ctx, state, uiTime, cover = false) {
       ctx.font = '900 54px Arial, sans-serif';
       cx += wch + 14;
     });
-    // Live preview (or why this word cannot score yet).
+    // Live preview (or why this word cannot score yet). Labeled NEXT
+    // WORD: this is the word about to be played, not the one in the
+    // receipt below it (the receipt is the LAST WORD just submitted).
     const pv = state.preview;
     ctx.font = '900 24px Arial, sans-serif';
     if (pv && pv.valid) {
@@ -366,7 +367,7 @@ export function drawPlay(ctx, state, uiTime, cover = false) {
       const rotBit = pv.rottenCleared > 0 ? ` · CLEARS ${pv.rottenCleared} ROT` : '';
       const willBit = pv.willRot.length > 0 ? ` · ${pv.willRot.join(' + ')} WILL ROT` : '';
       ctx.fillStyle = COLORS.cyan;
-      ctx.fillText(`${pv.word} → +${pv.points} · STAB +${pv.restore}${drainBit}${rotBit}${willBit}`, 640, L.wordY + 92);
+      ctx.fillText(`NEXT WORD ${pv.word} → +${pv.points} · STAB +${pv.restore}${drainBit}${rotBit}${willBit}`, 640, L.wordY + 92);
     } else if (pv && pv.reason === 'NOT A WORD') {
       ctx.fillStyle = COLORS.redSoft;
       ctx.fillText(`${pv.word} — NOT A WORD · BURNS 5 STAB · COMBO LOST`, 640, L.wordY + 92);
@@ -397,13 +398,25 @@ export function drawPlay(ctx, state, uiTime, cover = false) {
   hits.tiles = drawRack(ctx, state.rack, new Set(state.selected), geo, uiTime, { staircase: true, meltLine: true });
 
   // Receipt (decomposed: every number reconciles) + coolant banner.
+  // The receipt now names its word ("LAST WORD POP · ..."), so a long
+  // receipt can run wide: shrink the font before it can overflow the
+  // frame instead of clipping.
   if (state.receipt) {
     ctx.fillStyle = COLORS.cyan;
-    ctx.font = '900 24px Arial, sans-serif';
     ctx.textAlign = 'center';
+    let rSize = 24;
+    ctx.font = `900 ${rSize}px Arial, sans-serif`;
+    while (rSize > 16 && ctx.measureText(state.receipt).width > 1220) {
+      rSize -= 2;
+      ctx.font = `900 ${rSize}px Arial, sans-serif`;
+    }
     ctx.fillText(state.receipt, 640, L.receiptY + 20);
   }
-  if (state.coolantsOwned.length > 0 && state.lastCoolantEffect) {
+  // Coolant banner: live play only, never on the cover — the coolant
+  // story belongs to the coolant-pick shot. (The banner's re-cool
+  // numbers are real engine output; the sheet no longer prints them
+  // without a visible tile, per the v2 cold read.)
+  if (!cover && state.coolantsOwned.length > 0 && state.lastCoolantEffect) {
     const ce = state.lastCoolantEffect;
     const recool = ce.rotAfter > ce.rotBefore
       ? `RE-COOLED ${ce.letter} ${ce.rotBefore}→${ce.rotAfter}`
@@ -421,9 +434,11 @@ export function drawPlay(ctx, state, uiTime, cover = false) {
   const canReroll = state.hasReroll && state.rerollLeft > 0;
   button(ctx, 780, by, 200, 48, canReroll ? `REROLL (${state.rerollLeft})` : 'REROLL —', { action: 'reroll', enabled: canReroll });
 
-  // Worked cause -> effect example + 3 tile types. No grey caps microtext.
+  // Worked cause -> effect example. The tile-type legend lives on the
+  // how-to screen now, not on the cover — the cover keeps only the
+  // example strip. (Live play keeps its legend below the example.)
   drawWorkedExample(ctx, state, L.exampleY);
-  drawTypeLegend(ctx, L);
+  if (!cover) drawTypeLegend(ctx, L);
 }
 
 // ---------------------------------------------------------------- coolant pick
@@ -479,7 +494,7 @@ export function drawCoolant(ctx, state, uiTime) {
   const ownedNames = state.coolantsOwned.length
     ? state.coolantsOwned.map((id) => COOLANTS.find((c) => c.id === id).name).join(' · ')
     : 'NONE YET';
-  ctx.fillText(`OWNED: ${ownedNames}`, 640, 530);
+  ctx.fillText(`OWNED ${state.coolantsOwned.length}/6: ${ownedNames}`, 640, 530);
   const blink = 0.55 + 0.45 * Math.sin(uiTime * 4);
   ctx.fillStyle = `rgba(234,246,250,${blink})`;
   ctx.font = '900 24px Arial, sans-serif';
