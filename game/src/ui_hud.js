@@ -92,7 +92,8 @@ export function drawHudRow(ctx, state, y, h) {
     ctx.fillText('CORE CRITICAL', barX, y + h - 6);
   }
 
-  // Combo.
+  // Combo: big xN + an 8-pip meter (the cap of 8 lives in the meter, never
+  // in text). Lit pips = current combo.
   panel(ctx, 926, y, 330, h);
   ctx.fillStyle = COLORS.muted;
   ctx.font = '700 16px Arial, sans-serif';
@@ -106,6 +107,15 @@ export function drawHudRow(ctx, state, y, h) {
   ctx.font = '700 16px Arial, sans-serif';
   ctx.textAlign = 'right';
   ctx.fillText(lit ? `${state.streak} IN A ROW` : 'BUILD A STREAK', 1236, y + 26);
+  const pipY = y + h - 18;
+  for (let p = 0; p < 8; p++) {
+    const px = 1060 + p * 16;
+    ctx.fillStyle = p < state.combo ? COLORS.cyan : '#1a222b';
+    ctx.fillRect(px, pipY, 12, 12);
+    ctx.strokeStyle = p < state.combo ? COLORS.cyan : '#2a3947';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(px + 0.75, pipY + 0.75, 10.5, 10.5);
+  }
   ctx.textAlign = 'left';
 }
 
@@ -122,7 +132,7 @@ export function drawCoverBanner(ctx) {
   ctx.fillText('MELTDOWN LEXICON', 640, 56);
   ctx.fillStyle = COLORS.cyan;
   ctx.font = '900 24px Arial, sans-serif';
-  ctx.fillText('10 SHIFTS · 5 TILE TYPES · 6 COOLANTS · COMBO x8', 640, 88);
+  ctx.fillText('5 TILE TYPES · 6 COOLANTS · LETTER ROT · 10 SHIFTS', 640, 88);
   ctx.fillStyle = COLORS.redSoft;
   ctx.font = '700 20px Arial, sans-serif';
   ctx.fillText('Tiles rot with every word — spend a rotting tile before it turns red and drains your core.', 640, 112);
