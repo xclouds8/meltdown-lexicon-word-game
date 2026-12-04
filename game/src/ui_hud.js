@@ -2,7 +2,9 @@
 //
 // Big readable numbers everywhere: score in 6 digits, stability % at 40px,
 // combo xN at 48px, quota as a labelled bar. Palette: hot red, cool cyan,
-// dark neutral only.
+// dark neutral only. The quota bar is labelled in POINTS ("QUOTA n/m PTS")
+// because the quota is a per-shift points target, not the total score —
+// an unlabeled n/m next to the score reads as a contradiction.
 
 import { COLORS } from './ui_rack.js';
 
@@ -43,7 +45,9 @@ export function drawTopBar(ctx, state, y) {
   ctx.fillStyle = COLORS.text;
   ctx.font = '900 18px Arial, sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(`QUOTA ${state.quotaProgress}/${state.quota}`, qx + qw / 2, y + 32);
+  // Quota is points (quotaProgress += word points): label the units so
+  // the bar cannot be read against the total score.
+  ctx.fillText(`QUOTA ${state.quotaProgress}/${state.quota} PTS`, qx + qw / 2, y + 32);
 
   ctx.fillStyle = COLORS.muted;
   ctx.font = '700 18px Arial, sans-serif';
