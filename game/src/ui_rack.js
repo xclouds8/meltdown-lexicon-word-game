@@ -46,6 +46,8 @@ export function tileRect(geo, i) {
 
 // Draw one tile. `selected` lifts it and glows it cyan. Rot is drawn as a
 // ring + number badge at the tile's top-right corner; a rotten tile is red.
+// A shielded tile (ROT SHIELD coolant) gets a small cyan shield at the
+// bottom-right corner: it never ticks.
 export function drawTile(ctx, tile, rect, selected, uiTime) {
   const { x, y, w, h } = rect;
   const lift = selected ? -12 : 0;
@@ -111,6 +113,27 @@ export function drawTile(ctx, tile, rect, selected, uiTime) {
     ctx.fillText('ROTTEN', x + w / 2, ty + h - 10);
   }
 
+  // Shield badge (bottom-right): a small cyan shield outline.
+  if (tile.shielded) {
+    const sx = x + w - 26;
+    const sy = ty + h - 30;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(sx + 8, sy);
+    ctx.lineTo(sx + 16, sy + 3);
+    ctx.lineTo(sx + 16, sy + 11);
+    ctx.quadraticCurveTo(sx + 16, sy + 19, sx + 8, sy + 23);
+    ctx.quadraticCurveTo(sx, sy + 19, sx, sy + 11);
+    ctx.lineTo(sx, sy + 3);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(11,14,18,0.9)';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = COLORS.cyan;
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Rot ring + number badge (top-right corner).
   const bx = x + w - 20;
   const by = ty + 20;
@@ -153,13 +176,50 @@ export function drawTile(ctx, tile, rect, selected, uiTime) {
   ctx.restore();
 }
 
+// Staircase step: how far each cooler tile climbs away from the melt line.
+export const STAIR_STEP = 7;
+
 // Draw the whole rack; returns hit rects [{x,y,w,h,tile}] for clicks.
-export function drawRack(ctx, rack, selectedIds, geo, uiTime) {
+// opts.staircase: order the rack hottest -> coolest as a staircase climbing
+// away from the red MELT LINE (the hottest tile sits lowest, nearest the
+// line; rotten tiles sit on it). opts.meltLine draws that line + label.
+export function drawRack(ctx, rack, selectedIds, geo, uiTime, opts = {}) {
   const hits = [];
-  rack.forEach((tile, i) => {
-    const rect = tileRect(geo, i);
+  const step = opts.staircase ? STAIR_STEP : 0;
+  const n = rack.length;
+  // Display order: hottest first (lowest rot; rotten = 0; cryo = coolest).
+  // Stable: ties keep rack order.
+  const order = rack.map((tile, i) => ({ tile, i }))
+    .sort((a, b) => {
+      const ra = a.tile.rotten ? 0 : a.tile.type === 'cryo' ? Infinity : a.tile.rot;
+      const rb = b.tile.rotten ? 0 : b.tile.type === 'cryo' ? Infinity : b.tile.rot;
+      if (ra !== rb) return ra - rb;
+      return a.i - b.i;
+    });
+  order.forEach(({ tile }, pos) => {
+    // Display position sets x: hottest tile leftmost, coolest rightmost.
+    const rect = tileRect(geo, pos);
+    // Hottest tile (pos 0) sits lowest, nearest the melt line; each cooler
+    // tile climbs one step up the staircase.
+    rect.y = geo.y + (n - 1 - pos) * step;
     drawTile(ctx, tile, rect, selectedIds.has(tile.id), uiTime);
     hits.push({ ...rect, y: rect.y - 12, h: rect.h + 12, tile });
   });
+  if (opts.meltLine) {
+    const total = n * geo.tile + (n - 1) * geo.gap;
+    const lineY = geo.y + geo.tile + (n - 1) * step + 10;
+    ctx.save();
+    ctx.strokeStyle = COLORS.red;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(geo.x0 - 8, lineY);
+    ctx.lineTo(geo.x0 + total + 8, lineY);
+    ctx.stroke();
+    ctx.fillStyle = COLORS.redSoft;
+    ctx.font = '900 15px Arial, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('MELT LINE', geo.x0 + total + 8, lineY - 8);
+    ctx.restore();
+  }
   return hits;
 }
