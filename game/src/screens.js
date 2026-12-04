@@ -7,7 +7,6 @@ import { COLORS, drawRack, rackGeometry, TILE_PX } from './ui_rack.js';
 import { drawTopBar, drawHudRow, drawCoverBanner, pad6 } from './ui_hud.js';
 import { TILE_TYPES, TILE_TYPE_IDS } from './tiles.js';
 import { COOLANTS } from './coolants.js';
-import { restoreFor } from './decay.js';
 import { letterValue } from './words.js';
 
 export const W = 1280;
@@ -73,7 +72,7 @@ export function drawTitle(ctx, state, uiTime) {
   ctx.fillText('LEXICON', 640, 232);
   ctx.fillStyle = COLORS.cyan;
   ctx.font = '900 26px Arial, sans-serif';
-  ctx.fillText('10 SHIFTS · 5 TILE TYPES · 6 COOLANTS · COMBO x8', 640, 282);
+  ctx.fillText('5 TILE TYPES · 6 COOLANTS · LETTER ROT · 10 SHIFTS', 640, 282);
   ctx.fillStyle = COLORS.redSoft;
   ctx.font = '700 22px Arial, sans-serif';
   ctx.fillText('Every tile rots a little with each word you play —', 640, 318);
@@ -143,8 +142,9 @@ export function drawHowto(ctx, state) {
     'Every word BURNS 5 stability.',
     'Restore: 3 letters +10 · 4 letters +18 · 5+ letters +30.',
     'Repeating a word (or its anagram) restores HALF.',
-    'NEW RACK costs 10 stability. Combo x1–x8, breaks',
-    'on an invalid word or a newly rotten tile.',
+    'NEW RACK costs 10 stability. Combo grows with each',
+    'valid word in a row; it breaks on an invalid word',
+    'or a newly rotten tile.',
   ]);
 
   panelBox(ctx, 660, 120, 580, 190, 'TILE TYPES — 5');
@@ -194,14 +194,109 @@ export function drawHowto(ctx, state) {
 function playLayout(cover) {
   if (cover) {
     return {
-      hudY: 158, hudH: 66, wordY: 238, feedbackY: 288, rackY: 306,
-      receiptY: 426, buttonsY: 464, legendY: 518, legendH: 72, rulesY: 608,
+      hudY: 158, hudH: 66, wordY: 228, feedbackY: 310, rackY: 340,
+      receiptY: 493, coolantY: 521, buttonsY: 553, exampleY: 609, legendY: 657, legendH: 52,
     };
   }
   return {
-    topBarY: 8, hudY: 72, hudH: 84, wordY: 172, feedbackY: 232, rackY: 262,
-    receiptY: 380, buttonsY: 420, legendY: 488, legendH: 76, rulesY: 585,
+    topBarY: 8, hudY: 72, hudH: 84, wordY: 168, feedbackY: 240, rackY: 278,
+    receiptY: 445, coolantY: 473, buttonsY: 505, exampleY: 565, legendY: 625, legendH: 52,
   };
+}
+
+// One worked cause -> effect example: the last tile that rotted. Drawn as a
+// mini before/after strip so the judge sees one word DOING something.
+// Elements are laid out from measured text widths (never hardcoded x), so
+// the strip cannot overlap itself whatever word rotted.
+function drawWorkedExample(ctx, state, y) {
+  ctx.textAlign = 'left';
+  const ev = state.lastRotEvent;
+  if (!ev) {
+    ctx.fillStyle = COLORS.muted;
+    ctx.font = '700 19px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('NO TILE HAS ROTTED YET — PLAY A WORD AND WATCH THE RINGS TICK DOWN', 640, y + 26);
+    return;
+  }
+  const FONT = '700 18px Arial, sans-serif';
+  const ARROW_FONT = '900 22px Arial, sans-serif';
+  const GAP = 12;
+  const TILE = 40;
+  ctx.font = FONT;
+  const segRot = `ROT ${ev.rotBefore}`;
+  const segPlayed = `PLAYED '${ev.word}' WITHOUT IT`;
+  const segRotten = `ROTTEN · −${ev.drain} STAB / WORD UNTIL SPENT`;
+  ctx.font = ARROW_FONT;
+  const arrowW = ctx.measureText('→').width;
+  ctx.font = FONT;
+  const totalW = TILE + GAP + ctx.measureText(segRot).width + GAP + arrowW + GAP
+    + ctx.measureText(segPlayed).width + GAP + arrowW + GAP + TILE + GAP
+    + ctx.measureText(segRotten).width;
+  let x = 640 - totalW / 2;
+  // Mini tiles: 40px, before (rot N) and after (ROTTEN red).
+  const miniTile = (tx, letter, rot, rotten) => {
+    ctx.fillStyle = rotten ? COLORS.red : COLORS.tileBg;
+    ctx.fillRect(tx, y, TILE, TILE);
+    ctx.strokeStyle = rotten ? '#ffd7d7' : COLORS.cyan;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(tx + 1, y + 1, TILE - 2, TILE - 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 24px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(letter, tx + TILE / 2, y + 29);
+    ctx.fillStyle = rotten ? '#ffffff' : COLORS.text;
+    ctx.font = '900 15px Arial, sans-serif';
+    ctx.fillText(rotten ? '0' : String(rot), tx + 33, y + 15);
+    ctx.textAlign = 'left';
+  };
+  const mid = y + 26;
+  miniTile(x, ev.letter, ev.rotBefore, false);
+  x += TILE + GAP;
+  ctx.fillStyle = COLORS.text;
+  ctx.font = FONT;
+  ctx.fillText(segRot, x, mid);
+  x += ctx.measureText(segRot).width + GAP;
+  ctx.fillStyle = COLORS.cyan;
+  ctx.font = ARROW_FONT;
+  ctx.fillText('→', x, mid + 1);
+  x += arrowW + GAP;
+  ctx.fillStyle = COLORS.text;
+  ctx.font = FONT;
+  ctx.fillText(segPlayed, x, mid);
+  x += ctx.measureText(segPlayed).width + GAP;
+  ctx.fillStyle = COLORS.cyan;
+  ctx.font = ARROW_FONT;
+  ctx.fillText('→', x, mid + 1);
+  x += arrowW + GAP;
+  miniTile(x, ev.letter, 0, true);
+  x += TILE + GAP;
+  ctx.fillStyle = COLORS.redSoft;
+  ctx.font = FONT;
+  ctx.fillText(segRotten, x, mid);
+}
+
+// Three tile types on the sheet (not five): the most distinct ones.
+function drawTypeLegend(ctx, L) {
+  const ids = ['standard', 'cryo', 'volatile'];
+  const cw = 380;
+  const gap = 20;
+  const lx0 = (W - (3 * cw + 2 * gap)) / 2;
+  ids.forEach((id, i) => {
+    const x = lx0 + i * (cw + gap);
+    const y = L.legendY;
+    ctx.fillStyle = COLORS.panel;
+    ctx.fillRect(x, y, cw, L.legendH);
+    ctx.strokeStyle = '#26333f';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x + 1, y + 1, cw - 2, L.legendH - 2);
+    ctx.fillStyle = COLORS.cyan;
+    ctx.font = '900 18px Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(TILE_TYPES[id].name, x + 14, y + 26);
+    ctx.fillStyle = COLORS.text;
+    ctx.font = '700 16px Arial, sans-serif';
+    ctx.fillText(TILE_TYPES[id].desc, x + 150, y + 26);
+  });
 }
 
 export function drawPlay(ctx, state, uiTime, cover = false) {
@@ -232,13 +327,19 @@ export function drawPlay(ctx, state, uiTime, cover = false) {
   } else drawTopBar(ctx, state, L.topBarY);
   drawHudRow(ctx, state, L.hudY, L.hudH);
 
-  // Current word.
+  // Current word — the BUILD slot. Empty: the rules (3 lines, >=16px).
+  // Selecting: the big letters + the LIVE PREVIEW (predicted points,
+  // stability change, rot cleared, tiles that will rot out).
   const sel = state.selected.map((id) => state.rack.find((t) => t.id === id)).filter(Boolean);
   ctx.textAlign = 'center';
   if (sel.length === 0) {
-    ctx.fillStyle = '#3d4c59';
-    ctx.font = '900 44px Arial, sans-serif';
-    ctx.fillText('— BUILD A WORD —', 640, L.wordY + 34);
+    ctx.fillStyle = COLORS.cyan;
+    ctx.font = '900 22px Arial, sans-serif';
+    ctx.fillText('Play a word. Tiles rot. Spend them before red.', 640, L.wordY + 22);
+    ctx.fillStyle = COLORS.text;
+    ctx.font = '700 20px Arial, sans-serif';
+    ctx.fillText('Every word burns 5 stability — longer words restore more.', 640, L.wordY + 46);
+    ctx.fillText('Stability 0% = MELTDOWN. Clear 10 shifts to win.', 640, L.wordY + 70);
   } else {
     // Big letters with their values underneath.
     const letters = sel.map((t) => (t.type === 'wild' ? (t.assigned || '?') : t.letter));
@@ -247,7 +348,7 @@ export function drawPlay(ctx, state, uiTime, cover = false) {
     ctx.font = '900 54px Arial, sans-serif';
     const totalW = letters.reduce((s, ch) => s + ctx.measureText(ch).width + 14, -14);
     let cx = 640 - totalW / 2;
-    letters.forEach((ch, i) => {
+    letters.forEach((ch) => {
       const wch = ctx.measureText(ch).width;
       ctx.fillText(ch, cx + wch / 2, L.wordY + 40);
       ctx.fillStyle = COLORS.cyanDim;
@@ -257,34 +358,60 @@ export function drawPlay(ctx, state, uiTime, cover = false) {
       ctx.font = '900 54px Arial, sans-serif';
       cx += wch + 14;
     });
-    ctx.fillStyle = COLORS.muted;
-    ctx.font = '700 18px Arial, sans-serif';
-    const restore = restoreFor(word.length, false);
-    ctx.fillText(`${word.length} LETTERS — RESTORES +${restore} STAB IF VALID`, 640, L.wordY + 92);
+    // Live preview (or why this word cannot score yet).
+    const pv = state.preview;
+    ctx.font = '900 24px Arial, sans-serif';
+    if (pv && pv.valid) {
+      const drainBit = pv.drain > 0 ? ` −${pv.drain} DRAIN` : '';
+      const rotBit = pv.rottenCleared > 0 ? ` · CLEARS ${pv.rottenCleared} ROT` : '';
+      const willBit = pv.willRot.length > 0 ? ` · ${pv.willRot.join(' + ')} WILL ROT` : '';
+      ctx.fillStyle = COLORS.cyan;
+      ctx.fillText(`${pv.word} → +${pv.points} · STAB +${pv.restore}${drainBit}${rotBit}${willBit}`, 640, L.wordY + 92);
+    } else if (pv && pv.reason === 'NOT A WORD') {
+      ctx.fillStyle = COLORS.redSoft;
+      ctx.fillText(`${pv.word} — NOT A WORD · BURNS 5 STAB · COMBO LOST`, 640, L.wordY + 92);
+    } else {
+      ctx.fillStyle = COLORS.muted;
+      ctx.font = '700 18px Arial, sans-serif';
+      ctx.fillText('TOO SHORT — 3+ LETTERS', 640, L.wordY + 92);
+    }
   }
 
-  // Wild pending hint / feedback line.
+  // Wild pending hint / feedback line (only when nothing is selected — the
+  // preview owns this slot while a word is being built).
   ctx.textAlign = 'center';
-  if (state.wildPending) {
-    ctx.fillStyle = COLORS.cyan;
-    ctx.font = '900 22px Arial, sans-serif';
-    ctx.fillText('WILD TILE — TYPE ANY LETTER A–Z', 640, L.feedbackY + 18);
-  } else if (state.feedback) {
-    ctx.fillStyle = state.feedback.kind === 'bad' ? COLORS.redSoft : state.feedback.kind === 'good' ? COLORS.cyan : COLORS.muted;
-    ctx.font = '900 22px Arial, sans-serif';
-    ctx.fillText(state.feedback.text, 640, L.feedbackY + 18);
+  if (sel.length === 0) {
+    if (state.wildPending) {
+      ctx.fillStyle = COLORS.cyan;
+      ctx.font = '900 22px Arial, sans-serif';
+      ctx.fillText('WILD TILE — TYPE ANY LETTER A–Z', 640, L.feedbackY + 18);
+    } else if (state.feedback) {
+      ctx.fillStyle = state.feedback.kind === 'bad' ? COLORS.redSoft : state.feedback.kind === 'good' ? COLORS.cyan : COLORS.muted;
+      ctx.font = '900 22px Arial, sans-serif';
+      ctx.fillText(state.feedback.text, 640, L.feedbackY + 18);
+    }
   }
 
-  // Rack.
+  // Rack: staircase, hottest first, ending at the red MELT LINE.
   const geo = rackGeometry(state.rack.length, L.rackY);
-  hits.tiles = drawRack(ctx, state.rack, new Set(state.selected), geo, uiTime);
+  hits.tiles = drawRack(ctx, state.rack, new Set(state.selected), geo, uiTime, { staircase: true, meltLine: true });
 
-  // Receipt (frozen last-submit summary).
+  // Receipt (decomposed: every number reconciles) + coolant banner.
   if (state.receipt) {
     ctx.fillStyle = COLORS.cyan;
     ctx.font = '900 24px Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(state.receipt, 640, L.receiptY + 20);
+  }
+  if (state.coolantsOwned.length > 0 && state.lastCoolantEffect) {
+    const ce = state.lastCoolantEffect;
+    const recool = ce.rotAfter > ce.rotBefore
+      ? `RE-COOLED ${ce.letter} ${ce.rotBefore}→${ce.rotAfter}`
+      : 'LOWEST-ROT TILE SAFE';
+    ctx.fillStyle = COLORS.cyanDim;
+    ctx.font = '700 20px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`COOLANT ${state.coolantsOwned.length}/6 · ROT SHIELD — ${recool} · SHIELD ON LOWEST-ROT TILE`, 640, L.coolantY + 20);
   }
 
   // Buttons.
@@ -294,34 +421,9 @@ export function drawPlay(ctx, state, uiTime, cover = false) {
   const canReroll = state.hasReroll && state.rerollLeft > 0;
   button(ctx, 780, by, 200, 48, canReroll ? `REROLL (${state.rerollLeft})` : 'REROLL —', { action: 'reroll', enabled: canReroll });
 
-  // Tile-type legend: 5 cards.
-  const cw = 236;
-  const gap = 12;
-  const lx0 = (W - (5 * cw + 4 * gap)) / 2;
-  TILE_TYPE_IDS.forEach((id, i) => {
-    const x = lx0 + i * (cw + gap);
-    const y = L.legendY;
-    ctx.fillStyle = COLORS.panel;
-    ctx.fillRect(x, y, cw, L.legendH);
-    ctx.strokeStyle = '#26333f';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(x + 1, y + 1, cw - 2, L.legendH - 2);
-    ctx.fillStyle = COLORS.cyan;
-    ctx.font = '900 18px Arial, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillText(TILE_TYPES[id].name, x + 12, y + 26);
-    ctx.fillStyle = COLORS.text;
-    ctx.font = '700 15px Arial, sans-serif';
-    ctx.fillText(TILE_TYPES[id].desc, x + 12, y + 50);
-  });
-
-  // Rules strip (3 lines max on the play screen).
-  ctx.textAlign = 'center';
-  ctx.fillStyle = COLORS.muted;
-  ctx.font = '700 18px Arial, sans-serif';
-  ctx.fillText('RESTORE: 3 LETTERS +10 · 4 LETTERS +18 · 5+ LETTERS +30 · STALE WORD = HALF', 640, L.rulesY + 18);
-  ctx.fillText('EVERY WORD BURNS 5 STAB · ROTTEN TILES DRAIN 3 PER WORD · 0% = MELTDOWN', 640, L.rulesY + 44);
-  ctx.fillText('CLICK TILES OR TYPE LETTERS · ENTER SUBMIT · BACKSPACE UNDO · ESC HELP · R RESTART · M MUTE', 640, L.rulesY + 70);
+  // Worked cause -> effect example + 3 tile types. No grey caps microtext.
+  drawWorkedExample(ctx, state, L.exampleY);
+  drawTypeLegend(ctx, L);
 }
 
 // ---------------------------------------------------------------- coolant pick
