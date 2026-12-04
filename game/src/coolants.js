@@ -22,7 +22,7 @@ export const COOLANTS = [
   {
     id: 'rot-shield',
     name: 'ROT SHIELD',
-    desc: 'The lowest-rot tile is immune to rot each shift.',
+    desc: 'Lowest-rot tile re-cooled to full, then immune to rot.',
     tag: 'SHIELD',
   },
   {
@@ -60,6 +60,10 @@ export function drawCoolantChoices(rng) {
 }
 
 // Apply a picked coolant to the run state. Returns a short line for the receipt.
+// ROT SHIELD also re-cools the hottest tile right now: the lowest-rot tile
+// on the current rack has its rot restored to full (and is shielded for the
+// rest of the run). The before/after is recorded on the state so the play
+// screen can show the real ring change (e.g. ROT 3 -> 4).
 export function applyCoolant(state, id) {
   if (!state.coolantsOwned.includes(id)) state.coolantsOwned.push(id);
   switch (id) {
@@ -69,9 +73,27 @@ export function applyCoolant(state, id) {
     case 'reroll':
       state.rerollLeft = (state.rerollLeft ?? 0) + 1;
       return 'REROLL ARMED — replace the rack once this shift';
-    case 'rot-shield':
+    case 'rot-shield': {
       state.hasRotShield = true;
+      let lowest = null;
+      for (const t of state.rack) {
+        if (t.type === 'cryo') continue;
+        if (!lowest || t.rot < lowest.rot) lowest = t;
+      }
+      if (lowest && lowest.rot < lowest.maxRot) {
+        const before = lowest.rot;
+        lowest.rot = lowest.maxRot;
+        lowest.rotten = false;
+        lowest.shielded = true;
+        state.lastCoolantEffect = { id, letter: lowest.letter, rotBefore: before, rotAfter: lowest.maxRot };
+        return `ROT SHIELD ON — re-cooled ${lowest.letter} ${before}→${lowest.maxRot}, lowest-rot tile is safe`;
+      }
+      if (lowest) {
+        lowest.shielded = true;
+        state.lastCoolantEffect = { id, letter: lowest.letter, rotBefore: lowest.rot, rotAfter: lowest.rot };
+      }
       return 'ROT SHIELD ON — lowest-rot tile is safe';
+    }
     case 'cryo-core':
       state.stability = Math.min(100, state.stability + 15);
       return 'CRYO CORE — +15 STABILITY';
