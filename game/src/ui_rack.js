@@ -3,7 +3,9 @@
 // Palette (hot red, cool cyan, dark neutral ONLY — no green/yellow/gray
 // tiles, no 5x6 grid): standard tiles are dark with a cyan edge, Cryo is
 // cyan-filled, Volatile is red-edged, Wild is a dashed cyan "?", Lead is
-// dark with a double edge, Rotten is solid hot red.
+// dark with a double edge, Rotten is solid hot red. A rotten tile shows
+// only its ROTTEN label at the bottom edge — its type tag is suppressed
+// there, so the two can never print on top of each other.
 
 export const TILE_PX = 96;
 export const TILE_GAP = 12;
@@ -98,8 +100,10 @@ export function drawTile(ctx, tile, rect, selected, uiTime) {
     ctx.fillText('WILD', x + w / 2, ty + h - 14);
   }
 
-  // Type tag (bottom-left, tiny but >=15px at full size).
-  const tag = tile.type === 'standard' ? '' : tile.type === 'volatile' ? 'x2' : tile.type === 'lead' ? '+15' : tile.type === 'cryo' ? 'CRYO' : '';
+  // Type tag (bottom-left, tiny but >=15px at full size). A rotten tile
+  // skips its tag: the ROTTEN label owns the bottom edge, and the tag
+  // would print on top of it ("x2ROTTEN").
+  const tag = tile.rotten ? '' : tile.type === 'standard' ? '' : tile.type === 'volatile' ? 'x2' : tile.type === 'lead' ? '+15' : tile.type === 'cryo' ? 'CRYO' : '';
   if (tag) {
     ctx.fillStyle = tile.type === 'cryo' ? '#04222b' : tile.rotten ? '#ffffff' : COLORS.cyanDim;
     ctx.font = '700 15px Arial, sans-serif';
