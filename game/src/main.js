@@ -331,8 +331,11 @@ function submitWord() {
 
   const rottenCleared = used.filter((t) => t.rotten).length;
   // Decomposed receipt: every number reconciles — base x combo = points,
-  // stability restore, rot cleared, score before -> after.
-  const parts = [`${res.base} pts × COMBO x${state.combo} = +${res.points}`, `+${restore} STAB`];
+  // stability restore, rot cleared, score before -> after. The receipt
+  // names its word and its temporal role (LAST WORD): the cover frame
+  // shows this receipt next to the NEXT WORD preview, so the two numbers
+  // (+48 for POP, +105 previewed for BIN) can never read as a conflict.
+  const parts = [`LAST WORD ${word} · ${res.base} pts × COMBO x${state.combo} = +${res.points}`, `+${restore} STAB`];
   if (rottenCleared > 0) parts.push(`${rottenCleared} ROT CLEARED`);
   if (stale) parts.push('STALE — HALF RESTORE');
   parts.push(`SCORE ${pad6(scoreBefore)} → ${pad6(state.score)}`);
@@ -563,12 +566,13 @@ canvas.addEventListener('pointerdown', (e) => {
 // a list of real actions recorded by driving the game itself. Every ?shot=
 // replays the same sequence and stops at its snapshot point, so score /
 // stability / shift / quota / coolant counts cannot diverge between shots.
-// Cover/pressure at action 44 (shift 6, score 672, combo x4, rotten N on
-// the rack), coolant at 72 (shift 10, rot-shield re-cooled A 2→3), end at
-// 81 (SHIFT 10 CLEARED, score 1680). Actions:
+// Cover at action 44 WITH BIN selected (last word POP's receipt + the
+// NEXT WORD preview for BIN on one frame), coolant-pick at action 71
+// (the SHIFT 9 CLEARED pick screen, before the pick), end at 81
+// (SHIFT 10 CLEARED, score 1680). Actions:
 // {t:'w', w:'WORD'} type + submit · {t:'c', i:0} pick coolant choice i ·
 // {t:'n'} new rack. Snapshots: `after` = index of the last action played;
-// `select` = a word to select (not submit) for the pressure shot.
+// `select` = a word to select (not submit) for the cover shot.
 const SCRIPTED = {
   seed: 5,
   actions: [
@@ -656,9 +660,8 @@ const SCRIPTED = {
     { t: 'w', w: 'WIN' },
   ],
   snapshots: {
-    cover: { after: 44 },
-    pressure: { after: 44, select: 'BIN' },
-    coolant: { after: 72 },
+    cover: { after: 44, select: 'BIN' },
+    coolant: { after: 71 },
     end: { after: 81 },
   },
 };
@@ -701,7 +704,9 @@ function stageShot(name) {
     state.returnTo = 'title';
     return;
   }
-  if (name === 'cover' || name === 'pressure' || name === 'coolant' || name === 'end') {
+  // The coolant shot stops BEFORE the pick (action 71): replayScripted
+  // plays actions 0..71 and the screen is the SHIFT 9 CLEARED pick screen.
+  if (name === 'cover' || name === 'coolant' || name === 'end') {
     if (!replayScripted(name)) state.screen = 'title';
     return;
   }
@@ -802,7 +807,10 @@ function frame(now) {
   // current selection (cheap: only when tiles are selected).
   state.preview = state.screen === 'play' ? previewForSelection() : null;
 
-  const coverShot = shot === 'cover' || shot === 'pressure' || shot === 'coolant';
+  // Only the cover uses the cover layout (no tile legend, no coolant
+  // banner, worked example moved down): the how-to screen carries the
+  // legend and the coolant-pick screen carries the coolant story.
+  const coverShot = shot === 'cover';
   if (state.screen === 'title') drawTitle(ctx, state, state.uiTime);
   else if (state.screen === 'howto') drawHowto(ctx, state);
   else if (state.screen === 'play') drawPlay(ctx, state, state.uiTime, coverShot);
